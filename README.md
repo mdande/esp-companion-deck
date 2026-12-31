@@ -3,7 +3,7 @@
 A touchscreen button deck for [Bitfocus Companion](https://bitfocus.io/companion). Companion draws the
 keys, the deck shows them and sends your taps back. It needs Companion 4.3 or later.
 
-Version 0.1.0 runs on one board: the **Hosyond / lcdwiki E32R40T** (ESP32-32E, 4.0" 480 x 320, resistive touch).
+Version 0.1.0 has not been tried on a real board yet. It is for one board, the **Hosyond / lcdwiki E32R40T** (ESP32-32E, 4.0" 480 x 320, resistive touch).
 The deck has 5 x 3 keys and a bar at the bottom with previous page, page number and next page.
 
 ## Flash it
@@ -13,6 +13,8 @@ The deck has 5 x 3 keys and a bar at the bottom with previous page, page number 
    **Connect** and pick the port.
 3. Set the flash address to `0x0`, choose `companion-deck-0.1.0-hosyond40.bin` and click **Program**.
 4. Press the board's RESET button.
+
+If you build it yourself, the same image is `.pio/build/hosyond40/firmware.factory.bin`.
 
 Or: `esptool --chip esp32 write-flash 0x0 companion-deck-0.1.0-hosyond40.bin`
 
