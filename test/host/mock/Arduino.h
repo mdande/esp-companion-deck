@@ -1,0 +1,29 @@
+// The library's own Arduino stand-in (its test/host/mock), plus what the deck uses.
+#pragma once
+#include_next <Arduino.h>
+#include <algorithm>
+#include <functional>
+
+#define LOW 0
+#define HIGH 1
+#define OUTPUT 1
+#define INPUT_PULLUP 2
+#define constrain(v, lo, hi) std::min(std::max(v, lo), hi)
+struct DeckEsp : MockEsp
+{
+    void restart() { abort(); }
+    unsigned getFreeHeap() { return 0; }
+    unsigned getMaxAllocHeap() { return 0; }
+};
+extern DeckEsp g_esp;
+#define ESP g_esp
+extern int g_bootPin, g_backlight;
+inline void pinMode(int, int) {}
+inline void digitalWrite(int, int) {}
+inline void analogWrite(int, int) {}
+inline int digitalRead(int) { return g_bootPin; }
+inline void ledcAttach(int, int, int) {}
+inline void ledcWrite(int, int duty) { g_backlight = duty; }
+void delay(uint32_t ms); // moves the clock on
+struct MockSerial { void begin(int) {} template <class... A> void printf(const char *, A...) {} };
+extern MockSerial Serial;
