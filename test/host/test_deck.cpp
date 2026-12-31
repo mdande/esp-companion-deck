@@ -17,6 +17,16 @@
 #include "companion-satellite.hpp"
 #undef private
 #include "../../src/main.cpp"
+#include <HTTPClient.h>
+#include <Update.h>
+#include <esp_ota_ops.h>
+
+MockGitHub g_github;
+MockUpdate Update;
+int g_confirmed = 0;
+extern const uint8_t kStart[] asm("_binary_x509_crt_bundle_start");
+extern const uint8_t kEnd[] asm("_binary_x509_crt_bundle_end");
+const uint8_t kStart[1] = {}, kEnd[1] = {};
 
 uint32_t g_mockMillis = 1000;
 bool g_mockVerbose = false;
@@ -80,7 +90,9 @@ int main() {
     // First start: colours swapped with BOOT is not pressed here; four taps, the crosses' own places
     int cx[] = {30, 449, 449, 30}, cy[] = {30, 30, 289, 289};
     for (int i = 0; i < 4; i++) taps.push_back({2000u + i * 500, 2200u + i * 500, cx[i], cy[i]});
+    g_github.latest = "https://github.com/mdande/esp-companion-deck/releases"; // no releases yet
     setup();
+    CHECK(g_confirmed == 1);
     CHECK(Preferences::store().count("deck/touch") == 1); CHECK(portal);
     CHECK(client() && client()->host_ == "192.168.1.10" && client()->port_ == 16622);
     for (auto [x, y] : {std::pair{10, 10}, {240, 160}, {470, 310}, {100, 250}}) {
@@ -120,6 +132,31 @@ int main() {
     for (int i = 0; i < 4; i++) taps.push_back({g_mockMillis + 3000 + i * 400, g_mockMillis + 3200 + i * 400, cx[i], cy[i]});
     uint32_t t0 = g_mockMillis; g_bootPin = LOW; run(100); g_bootPin = HIGH; run(20); CHECK(g_mockMillis - t0 > 4000 && g_mockMillis - t0 < 6000);
     taps.clear();
+
+    // Updates: versions compare by number, and only a newer release is offered
+    CHECK(update::isNewer("0.2.10", "0.2.9") && update::isNewer("1.0.0", "0.9.9") && !update::isNewer("0.2.4", "0.2.4") && !update::isNewer("0.2.3", "0.2.4") && !update::isNewer("junk", "0.2.4"));
+    registerDeck("CAPS\n"); CHECK(update::version() == "");
+    std::string tag = "https://github.com/mdande/esp-companion-deck/releases/tag/v";
+    auto day = [] { g_mockMillis += 24 * 60 * 60 * 1000; client()->simulateData("PONG\n"); loop(); loop(); };
+    g_github.latest = tag + "0.2.4"; day(); CHECK(update::version() == "");
+    tap(240, 310, 100); run(300); CHECK(deckShown); // nothing to offer: the label does nothing
+    if (!surface.isRegistered()) { run(6000); registerDeck("CAPS\n"); }
+    sent(); g_github.latest = tag + "0.2.5"; day(); CHECK(update::version() == "0.2.5"); s = sent();
+    CHECK(has(s, "FIRMWARE-UPDATE-INFO") && deckShown); shot("bar");
+    tap(240, 310, 100); run(300); CHECK(asking); shot("question"); s = sent(); CHECK(!has(s, "KEY-PRESS"));
+    tap(100, 240, 100); run(300); CHECK(!asking && !Preferences::store().count("deck/install")); // Not now
+    run(1000); registerDeck("CAPS\n"); tap(240, 310, 100); run(300); CHECK(asking); run(31000); CHECK(!asking); // no answer
+    shot("offer"); tap(240, 100, 100); run(300); CHECK(asking); // without Companion, the message is tapped
+    bool restarted = false; tap(380, 240, 100); try { run(300); } catch (Restart) { restarted = true; }
+    CHECK(restarted && Preferences::store()["deck/install"] == "0.2.5");
+    // After the restart: installs and restarts again
+    restarted = false; try { update::installIfRequested(); } catch (Restart) { restarted = true; }
+    CHECK(restarted && Update.ended && g_github.requested == "https://github.com/mdande/esp-companion-deck/releases/download/v0.2.5/companion-deck-hosyond40.bin");
+    CHECK(Preferences::store()["deck/install"] == "");
+    update::installIfRequested(); // and only once
+    // A release without the file, and a cut-off download: carry on with the old version
+    Update.ended = false; Preferences::store()["deck/install"] = "0.2.5"; g_github.fileStatus = 404; update::installIfRequested(); CHECK(!Update.ended);
+    Preferences::store()["deck/install"] = "0.2.5"; g_github.fileStatus = 200; Update.delivered = 500; update::installIfRequested(); CHECK(!Update.ended); shot("failed");
     CHECK(display::tft.textTooWide == 0); CHECK(display::tft.writing == 0);
     printf("%d checks, %d failed\n", checks, failures);
     fflush(stdout);

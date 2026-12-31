@@ -22,6 +22,11 @@ static_assert(kGridX >= 0 && kBarH >= 0, "the key grid does not fit on this scre
 constexpr int kNothing = -1;
 constexpr int kPagePrevious = -2;
 constexpr int kPageNext = -3;
+constexpr int kLabel = -4; // the middle of the page bar
+
+// The two buttons of a question
+constexpr int kChoiceY = 200, kChoiceW = 190, kChoiceH = 80;
+constexpr int kChoiceNoX = BOARD_SCREEN_W / 2 - 10 - kChoiceW, kChoiceYesX = BOARD_SCREEN_W / 2 + 10;
 
 inline int cellX(int key) { return kGridX + (key % kColumns) * kCell; }
 inline int cellY(int key) { return (key / kColumns) * kCell; }
@@ -34,10 +39,15 @@ inline int hitTest(int x, int y)
             return kNothing;
         if (x < kBarButtonW)
             return kPagePrevious;
-        return x >= BOARD_SCREEN_W - kBarButtonW ? kPageNext : kNothing;
+        return x >= BOARD_SCREEN_W - kBarButtonW ? kPageNext : kLabel;
     }
     if (y < 0 || x < kGridX || x >= kGridX + kColumns * kCell)
         return kNothing;
     return (y / kCell) * kColumns + (x - kGridX) / kCell;
+}
+
+inline bool inChoice(int left, int x, int y)
+{
+    return x >= left && x < left + kChoiceW && y >= kChoiceY && y < kChoiceY + kChoiceH;
 }
 } // namespace layout

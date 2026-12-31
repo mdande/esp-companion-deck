@@ -1,0 +1,70 @@
+name: firmware
+
+# Builds and tests every push. New code on main also becomes a release, v<VERSION>.<run number>,
+# which decks find and offer to install.
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BOARD: hosyond40
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+      - name: Set the version
+        run: echo "DECK_VERSION=$(cat VERSION).${{ github.run_number }}" >> "$GITHUB_ENV"
+      - name: Install PlatformIO
+        # The version that the pinned ESP32 platform is made for
+        run: pip install https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip pillow
+      - name: Build
+        run: |
+          pio run -e "$BOARD"
+          mkdir -p release
+          cp ".pio/build/$BOARD/firmware.bin" "release/companion-deck-$BOARD.bin"
+          cp ".pio/build/$BOARD/firmware.factory.bin" "release/companion-deck-$BOARD-usb.bin"
+      - name: Test
+        run: make -C test/host
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: release/
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: firmware
+          path: release
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$(cat VERSION).${{ github.run_number }}" release/*.bin \
+            --target "$GITHUB_SHA" --generate-notes --latest \
+            --notes "Decks on Wi-Fi offer this version by themselves. For a first flash over USB, use the \`-usb.bin\` file at address \`0x0\`."

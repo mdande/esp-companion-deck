@@ -21,4 +21,6 @@ void drawBar(const String &label, int pressed); // pressed: layout::kPagePreviou
 
 // A full-screen message
 void drawMessage(const String &title, const String &line1 = "", const String &line2 = "", const String &line3 = "");
+void drawQuestion(const String &title, const String &line, const String &no, const String &yes); // buttons: layout::kChoice...
+void drawProgress(int percent); // a bar under a message
 } // namespace display

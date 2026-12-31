@@ -27,6 +27,7 @@
 
 // --- The rest of the board --------------------------------------------------
 #define BOARD_NAME "Hosyond 4.0"
+#define BOARD_ID "hosyond40" // the env in platformio.ini, and the name of its release files
 #define BOARD_ROTATION 1 // landscape; 3 is the same turned upside down
 #define BOARD_SCREEN_W 480
 #define BOARD_SCREEN_H 320

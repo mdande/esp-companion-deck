@@ -16,6 +16,7 @@ constexpr uint16_t kEmptyKey = 0x10A2; // a very dark grey, so unused keys can b
 constexpr uint16_t kRing = 0xFD20;     // orange
 constexpr uint16_t kBarColor = 0x18E3;
 constexpr uint16_t kDim = 0xAD55;
+constexpr uint16_t kChoiceColor = 0x4208, kYesColor = 0x0320; // grey, green
 constexpr uint8_t kLedLevel = 24; // out of 255: full brightness glares
 
 bool inverted = false;
@@ -249,5 +250,29 @@ void drawMessage(const String &title, const String &line1, const String &line2, 
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextColor(kDim);
     tft.drawString(line3, x, y + 90);
+}
+
+void drawQuestion(const String &title, const String &line, const String &no, const String &yes)
+{
+    using namespace layout;
+    drawMessage(title, line);
+    tft.fillRect(kChoiceNoX, kChoiceY, kChoiceW, kChoiceH, kChoiceColor);
+    tft.fillRect(kChoiceYesX, kChoiceY, kChoiceW, kChoiceH, kYesColor);
+    tft.setFreeFont(&FreeSans12pt7b);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString(no, kChoiceNoX + kChoiceW / 2, kChoiceY + kChoiceH / 2);
+    tft.drawString(yes, kChoiceYesX + kChoiceW / 2, kChoiceY + kChoiceH / 2);
+}
+
+void drawProgress(int percent)
+{
+    static int shown = -1;
+    percent = constrain(percent, 0, 100);
+    if (percent == shown)
+        return;
+    shown = percent;
+    constexpr int width = 300, x = (BOARD_SCREEN_W - width) / 2, y = BOARD_SCREEN_H / 2 + 30;
+    tft.fillRect(x, y, width, 12, kBarColor);
+    tft.fillRect(x, y, width * percent / 100, 12, kRing);
 }
 } // namespace display

@@ -12,14 +12,14 @@
 #include "display.h"
 #include "layout.h"
 #include "touch.h"
-
-#define DECK_VERSION "0.1.0"
+#include "update.h"
 
 namespace
 {
 constexpr uint32_t kWifiSetupTimeoutS = 300; // then restart, and try the saved network again
 constexpr uint32_t kBootShortMs = 1000;
 constexpr uint32_t kBootResetMs = 3000;
+constexpr uint32_t kQuestionMs = 30000; // an unanswered question goes away
 constexpr uint8_t kMessageBrightness = 40; // messages are never dimmer than this
 
 // The longest message: a raw RGB key in base64, and 1 KB for the rest of it
@@ -49,10 +49,14 @@ String page;             // the page the keys are on, when Companion says
 int touched = layout::kNothing;
 bool wasTouched = false;
 uint8_t brightness = 100;
+bool asking = false; // the question about an update is on the screen
+uint32_t askedAtMs = 0;
+String toldUpdate; // the update this connection to Companion was told about
 
 String barLabel()
 {
-    return page.length() ? "Page " + page : String("Companion");
+    String label = page.length() ? "Page " + page : String("Companion");
+    return update::version().length() ? label + "  -  update ready" : label;
 }
 
 void showMessage(const String &title, const String &line1 = "", const String &line2 = "", const String &line3 = "")
@@ -69,6 +73,7 @@ void showMessage(const String &title, const String &line1 = "", const String &li
 void showDeck()
 {
     deckShown = true;
+    asking = false;
     messageShown = "";
     page = "";
     display::setBrightness(brightness);
@@ -80,6 +85,7 @@ void showDeck()
 void reloadDeck()
 {
     deckShown = false;
+    asking = false;
     messageShown = "";
     satellite.setTarget(satellite.getTargetHostname(), satellite.getTargetPort());
 }
@@ -116,7 +122,9 @@ void showConnection()
         showMessage("Connecting to Wi-Fi", WiFi.SSID(), "", "Hold BOOT for 3 seconds to set up another network");
         return;
     }
-    String self = "This deck: " + WiFi.localIP().toString();
+    String self = "This deck: " + WiFi.localIP().toString() + ", version " DECK_VERSION;
+    if (update::version().length())
+        self = "Version " + update::version() + " is ready: tap to install it";
     if (satellite.getConnectionState() == State::REJECTED)
     {
         display::setLed(true, false, false);
@@ -187,6 +195,7 @@ bool handleBoot()
         if (!down)
             since = millis();
         down = true;
+        asking = false;
         held = millis() - since;
         if (held >= kBootResetMs)
         {
@@ -213,18 +222,61 @@ bool handleBoot()
     return false;
 }
 
+void askToUpdate()
+{
+    deckShown = false;
+    messageShown = "";
+    asking = true;
+    askedAtMs = millis();
+    display::setBrightness(std::max(brightness, kMessageBrightness));
+    display::drawQuestion("Update the deck?", "Version " + update::version() + ", it takes about a minute", "Not now", "Install");
+}
+
+// New results of the update check
+void handleUpdate()
+{
+    update::loop();
+    if (asking && millis() - askedAtMs > kQuestionMs)
+        reloadDeck();
+    if (deckShown && toldUpdate != update::version())
+    {
+        toldUpdate = update::version();
+        display::drawBar(barLabel(), touched);
+        surface.reportFirmwareUpdateInfo(toldUpdate.length() ? update::pageUrl() : String()); // Companion shows it too
+    }
+}
+
 // A press belongs to the key it started on until the finger lifts, however it drifts.
 void handleTouch()
 {
     touch::Point at;
     bool down = touch::read(at);
-    if (down && !wasTouched && deckShown)
+    if (down && !wasTouched && asking)
+    {
+        if (layout::inChoice(layout::kChoiceYesX, at.x, at.y))
+            update::requestInstall();
+        else if (layout::inChoice(layout::kChoiceNoX, at.x, at.y))
+            reloadDeck();
+    }
+    else if (down && !wasTouched && !deckShown)
+    {
+        // Without Companion there is no page bar to tap, so the message does it
+        if (update::version().length() && WiFi.status() == WL_CONNECTED && digitalRead(BOARD_PIN_BOOT) == HIGH)
+            askToUpdate();
+    }
+    else if (down && !wasTouched)
     {
         touched = layout::hitTest(at.x, at.y);
         if (touched >= 0)
         {
             surface.buttonAction(touched, SatelliteAction::PRESSED);
             display::drawKeyRing(touched, true);
+        }
+        else if (touched == layout::kLabel)
+        {
+            touched = layout::kNothing;
+            if (update::version().length())
+                askToUpdate();
         }
         else if (touched != layout::kNothing)
         {
@@ -258,9 +310,14 @@ void setup()
 
     String companionAddress;
     setupWiFi(companionAddress);
+    update::confirmRunning();
+    update::installIfRequested();
     applyCompanionAddress(companionAddress); // ahead of begin(), so it replaces the saved one
 
-    surface.setOnRegistered(showDeck);
+    surface.setOnRegistered([] {
+        toldUpdate = "";
+        showDeck();
+    });
     surface.setOnKeyStateChange(onKey);
     surface.setOnKeysClear([] {
         if (deckShown)
@@ -285,9 +342,10 @@ void loop()
     satellite.loop(); // draws the keys that arrived
     bool held = handleBoot();
     handleTouch();
+    handleUpdate();
     if (surface.isRegistered() && WiFi.status() == WL_CONNECTED)
         display::setLed(false, false, false);
-    else if (!held)
+    else if (!held && !asking)
         showConnection();
     delay(5);
 }
